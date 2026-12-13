@@ -1,0 +1,4 @@
+【已作废 · 已被 01-alembic-migrations.txt 取代】
+
+本文件为修复前的迁移输出，与当前交付代码不再对应；其中的连接串已按【数据与保密】要求移除。
+当前有效证据见同目录 01-alembic-migrations.txt（含 downgrade -1 → upgrade head → current 与索引清单）。

@@ -1,0 +1,6 @@
+【已作废 · 已被 03-http-smoke-and-cross-tenant.txt 取代】
+
+本文件记录的是修复前版本的输出，与当前交付代码不再对应；其中的连接串与主机信息已按【数据与保密】要求移除。
+原因：旧冒烟未覆盖跨租户生成与已租工位改维修/停用/空置三种目标状态。
+
+当前有效证据见同目录 03-http-smoke-and-cross-tenant.txt 与 01-alembic-migrations.txt。

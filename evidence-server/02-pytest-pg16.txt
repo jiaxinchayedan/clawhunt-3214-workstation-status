@@ -1,0 +1,20 @@
+﻿命令：
+  cd /root/clawhunt-3214/repo
+  export DATABASE_URL='postgresql+psycopg://<user>:***@<host>:55432/clawhunt_3214'   # 占位写法
+  ../venv/bin/python -m pytest -q
+
+输出（按远程终端输出整理转录，去掉 ANSI 颜色码）：
+=== pytest -q ===
+.............................                                            [100%]
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /root/clawhunt-3214/venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+29 passed, 1 warning in 0.47s
+PYTEST_EXIT=0
+
+说明：29 条 = 第一轮 17 条 + 第二轮新增 12 条（H1 无归属来源 404 / 外租户首调 404 / 库内归属兜底 404 / 负工位数 400 / 零工位数 200；
+H2 occupied 无租约 409 / 有 active 租约 409 / 其他租户租约不拦 / lease 表缺失 409 与 200 / occupied+已终止租约仍 409；行锁渲染 FOR UPDATE）。
+本地（Windows，Python 3.14，SQLite 内存库）输出见 ../repo/test.log：29 passed。
