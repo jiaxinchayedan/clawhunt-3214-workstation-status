@@ -1,0 +1,31 @@
+﻿远程验证环境（SSH 连接名 default，登录远程 PostgreSQL 16 主机）
+执行时间：2026-12-13
+
+说明：本文件已脱敏。主机地址、数据库账号与口令不写入交付物；
+连接串中的 <user> / <password> / <host> 为占位，实际取值来自容器环境变量，仅在远程终端会话内 export。
+
+命令：
+  docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}' | grep pg16
+  python3 --version
+  venv/bin/pip list
+  docker exec clawhunt-pg16 psql -U postgres -t -A -c 'select version()'
+
+真实输出：
+clawhunt-pg16	postgres:16	0.0.0.0:55432->5432/tcp, [::]:55432->5432/tcp
+Python 3.12.3
+alembic           1.20.1
+fastapi           0.168.0
+httpx             0.29.0
+psycopg           3.3.10
+psycopg-binary    3.3.10
+pytest            9.2.0
+SQLAlchemy        2.1.10
+uvicorn           0.56.0
+PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+本单独立资源：
+  数据库：clawhunt_3214（新建的独立库，测试全部在该库内进行）
+  目录：  /root/clawhunt-3214/（venv + repo）
+  venv：  python3.12 -m venv venv
+
+测试连接串（环境变量，占位写法）：
+  DATABASE_URL='postgresql+psycopg://<user>:***@<host>:55432/clawhunt_3214'

@@ -1,0 +1,125 @@
+﻿PG16 上的真实 HTTP 与并发验证（uvicorn + curl + psql），覆盖第二轮复审的 H1 / H2 / M1 / M3。
+
+命令（脚本 /root/clawhunt-3214/tmp-3214fix2-verify.sh，连接串为占位写法）：
+  cd /root/clawhunt-3214/repo
+  export DATABASE_URL='postgresql+psycopg://<user>:***@<host>:55432/clawhunt_3214'
+  uvicorn space.main:app --port 8322   （分三次启动，分别用 UNIT_CAPACITY_FIXTURE 与 UNIT_CAPACITY_FACTORY=prov3214fix2:create_provider）
+  curl POST /api/space/units/unit-demo-001/workstations/generate   （org-demo-0001 / org-demo-0002）
+  psql: UPDATE workstation SET status=...; INSERT INTO lease(... 'active' ...); DROP TABLE lease
+  curl PATCH /api/space/workstations/$WSID -d '{"status":"available"}' / '{"status":"maintenance"}'
+  并发：psql 事务 A 先 SELECT ... FOR UPDATE + INSERT lease + pg_sleep(6) + COMMIT，1.5 秒后发起 curl PATCH
+
+输出（按远程终端输出整理转录）：
+=== setup: truncate ===
+TRUNCATE TABLE
+=== H1-a: 无归属来源（夹具无 get_unit_tenant）+ 空库 + org-B 首调 ===
+HTTP=404
+{"detail":{"code":"UNIT_NOT_FOUND"}}
+workstation rows = 0
+history rows = 0
+=== H1-b: 同一提供方，org-A 首调（无归属来源）===
+HTTP=404
+{"detail":{"code":"UNIT_NOT_FOUND"}}
+workstation rows = 0
+=== H1-c: 提供方声明归属后，org-A 首调 ===
+HTTP=200
+{"unit_id":"unit-demo-001","requested":12,"created":12,"skipped":0}
+workstation rows by org: org-demo-0001=12
+=== H1-d: 提供方声明归属后，org-B 再调 ===
+HTTP=404
+{"detail":{"code":"UNIT_NOT_FOUND"}}
+workstation rows by org: org-demo-0001=12
+=== H1-e: 换成无声明提供方，org-B（以库中已有工位为准）===
+HTTP=404
+{"detail":{"code":"UNIT_NOT_FOUND"}}
+workstation rows by org: org-demo-0001=12
+=== H1-f: 无声明提供方，org-A 重复调用（幂等）===
+HTTP=200
+{"unit_id":"unit-demo-001","requested":12,"created":0,"skipped":12}
+=== H2-1: status=occupied 且无 lease 行 -> available ===
+TRUNCATE TABLE
+UPDATE 1
+HTTP=409
+{"detail":{"code":"WORKSTATION_OCCUPIED"}}
+status = occupied
+history rows = 0
+=== H2-2: 有 active 租约（工位状态 available）-> available ===
+TRUNCATE TABLE
+UPDATE 1
+INSERT 0 1
+HTTP=409
+{"detail":{"code":"WORKSTATION_OCCUPIED"}}
+status = available
+history rows = 0
+=== H2-3: lease 表缺失 + status=occupied -> available ===
+DROP TABLE
+TRUNCATE TABLE
+UPDATE 1
+HTTP=409
+{"detail":{"code":"WORKSTATION_OCCUPIED"}}
+status = occupied
+history rows = 0
+=== H2-4: lease 表缺失 + status=available -> maintenance ===
+UPDATE 1
+HTTP=200
+{"id":"c02fe3ee-c6e1-40f2-a134-0d0eb14e858e","org_id":"org-demo-0001","site_id":"site-demo-0001","unit_id":"unit-demo-001","code":"WS-003","status":"maintenance"}
+status = maintenance
+history rows = 1
+history detail = available -> maintenance
+=== recreate lease table ===
+lease table recreated
+=== M3: 单元工位数为负 -> 400 ===
+HTTP=400
+{"detail":{"code":"INVALID_WORKSTATION_COUNT"}}
+=== M1: 并发（行锁）===
+TRUNCATE TABLE
+UPDATE 1
+WS4=377b7eb6-1c5e-4606-b820-daf5a9422769
+HTTP=409
+{"detail":{"code":"WORKSTATION_OCCUPIED"}}
+PATCH elapsed seconds = 4.586075793
+--- txn A output ---
+BEGIN
+                  id                  
+--------------------------------------
+ 377b7eb6-1c5e-4606-b820-daf5a9422769
+(1 row)
+
+INSERT 0 1
+ pg_sleep 
+----------
+ 
+(1 row)
+
+COMMIT
+status = available
+history rows = 0
+=== M1-b: 两个并发 PATCH（不同目标状态）串行化 ===
+TRUNCATE TABLE
+UPDATE 1
+c1 HTTP=200
+c2 HTTP=200
+{"id":"f254b5c5-6025-4be7-91da-76889719287d","org_id":"org-demo-0001","site_id":"site-demo-0001","unit_id":"unit-demo-001","code":"WS-005","status":"maintenance"}
+{"id":"f254b5c5-6025-4be7-91da-76889719287d","org_id":"org-demo-0001","site_id":"site-demo-0001","unit_id":"unit-demo-001","code":"WS-005","status":"disabled"}
+final status = disabled
+history rows:
+available -> maintenance
+maintenance -> disabled
+=== uvicorn log tail ===
+INFO:     127.0.0.1:40824 - "PATCH /api/space/workstations/f254b5c5-6025-4be7-91da-76889719287d HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3077813]
+DONE
+
+结论要点：
+- H1：空库下外租户首调 404 且库内 0 行、0 条历史；合法租户首调成功后外租户再调 404，库内仍只有 org-demo-0001 的 12 行。
+  无归属来源时合法租户自身首调也返回 404（不写入）——这是「没有可靠归属来源必须拒绝」的直接后果，已在 README 写明。
+- H2：occupied 无租约改空置 409 且状态未变、历史 0 行；有 active 租约改空置 409；lease 表缺失时改空置 409（不是 500），改维修 200 且历史 1 行。
+- M1：PATCH 被行锁阻塞约 4.59 秒（事务 A 持有行锁 6 秒，PATCH 在 1.5 秒时发起），事务 A 提交后 PATCH 立刻看到新插入的 active 租约并返回 409，状态未变、历史 0 行。
+  两个并发 PATCH 被串行化：两条历史按顺序落库（available -> maintenance、maintenance -> disabled），最终状态 disabled，无丢失更新。
+
+说明：uvicorn 进程在脚本结束时被 kill；lease 表由测试夹具创建，仅用于只读引用。
+真实环境中若 lease 表不存在：租约查询在 SAVEPOINT 内失败后按「无有效租约行」处理，接口不返回 500，
+此时仍按 workstation.status='occupied' 判定（见上面 H2-3 / H2-4 的实测输出）。

@@ -1,0 +1,6 @@
+【已作废 · 已被 02-pytest-pg16.txt 取代】
+
+本文件记录的是修复前版本的输出，与当前交付代码不再对应；其中的连接串与主机信息已按【数据与保密】要求移除。
+原因：旧输出为修复前 14 条用例的结果，当前为 17 条；且原文件中「idempotency via psql」小节下的 workstations 0 / history 0 是测试夹具清空表后的结果，并非幂等证据，该小节已随本文件整体作废。
+
+当前有效证据见同目录 02-pytest-pg16.txt（pytest）与 03-http-smoke-and-cross-tenant.txt（幂等与跨租户的真实 HTTP 证据）。

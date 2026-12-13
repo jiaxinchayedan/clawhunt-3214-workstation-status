@@ -1,0 +1,46 @@
+﻿命令：
+  cd /root/clawhunt-3214/repo
+  export DATABASE_URL='postgresql+psycopg://<user>:***@<host>:55432/clawhunt_3214'   # 占位写法，口令来自容器环境
+  ../venv/bin/alembic downgrade -1
+  ../venv/bin/alembic upgrade head
+  ../venv/bin/alembic current
+  docker exec clawhunt-pg16 psql -U postgres -d clawhunt_3214 -c '\dt'
+  docker exec clawhunt-pg16 psql -U postgres -d clawhunt_3214 -c "SELECT indexname, indexdef FROM pg_indexes WHERE tablename IN ('workstation','room_state_history') ORDER BY indexname"
+
+输出（按远程终端输出整理转录，去掉 ANSI 颜色码）：
+=== alembic downgrade -1 ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0001_ws_rsh -> , create workstation and room_state_history
+=== alembic upgrade head ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_ws_rsh, create workstation and room_state_history
+=== alembic current ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0001_ws_rsh (head)
+=== tables ===
+               List of relations
+ Schema |        Name        | Type  |  Owner   
+--------+--------------------+-------+----------
+ public | alembic_version    | table | postgres
+ public | lease              | table | postgres
+ public | room_state_history | table | postgres
+ public | workstation        | table | postgres
+(4 rows)
+
+=== indexes ===
+             indexname             |                                                       indexdef                                                       
+-----------------------------------+----------------------------------------------------------------------------------------------------------------------
+ ix_room_state_history_org_site    | CREATE INDEX ix_room_state_history_org_site ON public.room_state_history USING btree (org_id, site_id)
+ ix_room_state_history_workstation | CREATE INDEX ix_room_state_history_workstation ON public.room_state_history USING btree (workstation_id, changed_at)
+ ix_workstation_org_site           | CREATE INDEX ix_workstation_org_site ON public.workstation USING btree (org_id, site_id)
+ room_state_history_pkey           | CREATE UNIQUE INDEX room_state_history_pkey ON public.room_state_history USING btree (id)
+ uq_workstation_unit_code          | CREATE UNIQUE INDEX uq_workstation_unit_code ON public.workstation USING btree (unit_id, code)
+ workstation_pkey                  | CREATE UNIQUE INDEX workstation_pkey ON public.workstation USING btree (id)
+(6 rows)
+
+注：lease 表由测试夹具 create_all 建表（只读引用），不属本单迁移。
+唯一索引 uq_workstation_unit_code 仍为 (unit_id, code)，第二轮修复同样未改索引定义。
+本次迁移输出与第一轮一致（迁移脚本本轮未改动），重新执行以确保证据与当前代码对应。
